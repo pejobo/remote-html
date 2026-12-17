@@ -47,7 +47,8 @@
   currently zero. Manual edits are retained across playback and EPG refreshes.
 - Artwork URLs use Kodi's discovered HTTP server port. `kodi-format.js` renders
   Kodi plot markup, including line breaks, styles, tabs, and supported colors;
-  unsupported skin-defined colors remain text.
+  unsupported skin-defined colors remain text. `[color=...]` and bare `[COLOR]`
+  tags are stripped without removing their contents.
 
 ## Tests
 

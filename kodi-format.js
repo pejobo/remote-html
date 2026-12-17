@@ -1,8 +1,16 @@
 function renderKodiPlot(container, text) {
+   const colorTags = [];
+   text = text.replace(/\[(?:color(?:=[^\[\]]*| [^\[\]]*)?|\/color)\]/gi, token => {
+      if (/^\[\/color\]$/i.test(token)) {
+         return colorTags.pop() === 'strip' ? '' : token;
+      }
+      const strip = /^\[color(?:=|\])/i.test(token);
+      colorTags.push(strip ? 'strip' : 'kodi');
+      return strip ? '' : token;
+   });
    const styles = {
       B: ['fontWeight', 'bold'],
       I: ['fontStyle', 'italic'],
-      COLOR: ['', ''],
       LIGHT: ['fontWeight', '300'],
       UPPERCASE: ['textTransform', 'uppercase'],
       LOWERCASE: ['textTransform', 'lowercase'],

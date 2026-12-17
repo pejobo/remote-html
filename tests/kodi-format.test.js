@@ -68,6 +68,34 @@ test('keeps repeated nested styles active until the outer tag closes', () => {
    assert.equal(outer.children.find(child => child.style.fontWeight === 'bold').textContent, 'inner');
 });
 
+test('strips color equals tags while preserving text and nested formatting', () => {
+   const container = new Node('container');
+
+   renderKodiPlot(container, '[color=skin.blue]first [B]bold[/B] [COLOR=#ff0000]second[/color] last[/COLOR] [color=unknown]unfinished');
+
+   assert.equal(container.textContent, 'first bold second last unfinished');
+   assert.equal(container.children.find(child => child.style.fontWeight === 'bold').textContent, 'bold');
+});
+
+test('preserves Kodi color styling when mixed with color equals tags', () => {
+   const container = new Node('container');
+
+   renderKodiPlot(container, '[COLOR red]red [color=skin.blue]plain[/color] red[/COLOR] [color=other][COLOR red]nested[/COLOR][/color]');
+
+   const styled = container.children.filter(child => child.style.color === 'red');
+   assert.deepEqual(styled.map(child => child.textContent), ['red plain red', 'nested']);
+   assert.equal(container.textContent, 'red plain red nested');
+});
+
+test('strips bare color tags without affecting nested Kodi color styling', () => {
+   const container = new Node('container');
+
+   renderKodiPlot(container, '[COLOR]plain [COLOR red]red[/COLOR] plain[/COLOR] [color]unfinished');
+
+   assert.equal(container.textContent, 'plain red plain unfinished');
+   assert.equal(container.children.find(child => child.style.color === 'red').textContent, 'red');
+});
+
 test('preserves unknown, invalid and unmatched markup and treats HTML as text', () => {
    const container = new Node('container');
    const input = '<img src=x onerror=alert(1)> [UNKNOWN]x[/UNKNOWN] [COLOR evil]x[/COLOR] [B]unfinished [TABS]1001[/TABS]';
