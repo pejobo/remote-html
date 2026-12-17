@@ -37,7 +37,7 @@ document.querySelectorAll('[data-target="tv"]').forEach(e => {
 
 document.querySelectorAll('[data-target="actualsource"]').forEach(e => {
    addClick(e, async () => {
-      var id = e.id;
+      var id = e.dataset.remoteKey || e.id;
       var input = await tv.getInput();
       if (input == 'tv') {
          tv?.clickButton(id.toUpperCase());
@@ -91,6 +91,15 @@ function showBroadcast(broadcast) {
    });
 }
 
+function openBroadcast(broadcast, channelName) {
+   const dialog = document.getElementById('epgdetail');
+   dialog.dataset.channel = channelName;
+   showBroadcast(broadcast);
+   document.body.style.overflow = 'hidden';
+   dialog.showModal();
+   history.pushState({ epgDetail: true }, '');
+}
+
 function sanitize(text) {
    if (!text) {
       return '';
@@ -141,12 +150,7 @@ function buildChannelList(channels) {
                channelConfig.epg = [];
                await loadEpg();
             }
-            var dialog = document.getElementById('epgdetail');
-            dialog.dataset.channel = name;
-            showBroadcast(channelConfig.epg[0]);
-            document.body.style.overflow = 'hidden';
-            dialog.showModal();
-            history.pushState({ epgDetail: true }, '');
+            openBroadcast(channelConfig.epg[0], name);
          }
       });
    });
@@ -180,8 +184,13 @@ function updateChannelEpg(channel, epgEntry) {
    if (channel && epgEntry.stop.getTime() > now) {
       if (!channel.epg) {
          channel.epg = [epgEntry];
-      } else if (!channel.epg.find(e => e.eventId == epgEntry.eventId)) {
-         channel.epg.push(epgEntry);
+      } else {
+         const index = channel.epg.findIndex(e => e.eventId == epgEntry.eventId);
+         if (index === -1) {
+            channel.epg.push(epgEntry);
+         } else {
+            channel.epg[index] = epgEntry;
+         }
          channel.epg.sort((a, b) => a.start.getTime() - b.start.getTime());
       }
       if (epgEntry.start.getTime() <= now && now < epgEntry.stop.getTime()) {
@@ -191,18 +200,219 @@ function updateChannelEpg(channel, epgEntry) {
    }
 }
 
+let programHighlightTimer;
+
+function updateProgramHighlights() {
+   clearTimeout(programHighlightTimer);
+   if (!document.getElementById('tv-program').open) return;
+   const now = Date.now();
+   let nextChange = Infinity;
+   document.querySelectorAll('#program-grid .program-event').forEach(item => {
+      const start = Number(item.dataset.start);
+      const stop = Number(item.dataset.stop);
+      item.classList.toggle('is-current', start <= now && now < stop);
+      if (start > now) nextChange = Math.min(nextChange, start);
+      if (stop > now) nextChange = Math.min(nextChange, stop);
+   });
+   if (Number.isFinite(nextChange)) {
+      programHighlightTimer = setTimeout(updateProgramHighlights, Math.min(nextChange - now + 1, 60 * 1000));
+   }
+}
+
+function renderProgram() {
+   const grid = document.getElementById('program-grid');
+   const channels = Object.values(config.channels || {});
+   const millisecondsPerMinute = 60 * 1000;
+   const halfHour = 30 * millisecondsPerMinute;
+   const initialTime = Date.now() - halfHour;
+   const events = channels.flatMap(channel => (channel.epg || []).filter(event =>
+      Number.isFinite(event.start.getTime()) && Number.isFinite(event.stop.getTime()) &&
+      event.stop > event.start && event.stop.getTime() > initialTime
+   ));
+   const previousStart = grid.dataset.timelineStart;
+   const previousLeft = grid.scrollLeft;
+   const previousTop = grid.scrollTop;
+   clearTimeout(programHighlightTimer);
+   grid.replaceChildren();
+   delete grid.dataset.timelineStart;
+   if (!events.length) return false;
+
+   const pixelsPerMinute = 4;
+   const start = Math.floor(Math.min(initialTime, ...events.map(event => event.start.getTime())) / halfHour) * halfHour;
+   const end = Math.max(...events.map(event => event.stop.getTime()));
+   const position = time => (time - start) / millisecondsPerMinute * pixelsPerMinute;
+   const width = Math.max(position(end), position(initialTime) + grid.clientWidth);
+   const visibleEvents = new Set(events);
+   grid.dataset.timelineStart = start;
+   const fragment = document.createDocumentFragment();
+   const header = document.createElement('div');
+   header.className = 'program-row program-header';
+   const corner = document.createElement('div');
+   corner.className = 'program-channel';
+   const times = document.createElement('div');
+   times.className = 'program-timeline';
+   times.style.width = `${width}px`;
+   for (let time = start; position(time) < width; time += halfHour) {
+      const label = document.createElement('span');
+      label.className = 'program-time';
+      label.style.left = `${position(time)}px`;
+      label.textContent = formatTime(new Date(time));
+      times.append(label);
+   }
+   header.append(corner, times);
+   fragment.append(header);
+
+   channels.forEach(channel => {
+      const row = document.createElement('div');
+      row.className = 'program-row';
+      const icon = document.createElement('div');
+      icon.className = 'program-channel';
+      const image = document.createElement('img');
+      image.src = channel.icon;
+      image.alt = channel.name;
+      icon.append(image);
+      const timeline = document.createElement('div');
+      timeline.className = 'program-timeline';
+      timeline.style.width = `${width}px`;
+      (channel.epg || []).filter(event => visibleEvents.has(event)).forEach(event => {
+         const item = document.createElement('button');
+         item.type = 'button';
+         item.className = 'program-event';
+         item.style.left = `${position(event.start.getTime())}px`;
+         item.style.width = `${position(event.stop.getTime()) - position(event.start.getTime())}px`;
+         item.dataset.start = event.start.getTime();
+         item.dataset.stop = event.stop.getTime();
+         item.addEventListener('click', () => openBroadcast(event, channel.name));
+         const label = document.createElement('span');
+         label.className = 'program-event-label';
+         const time = document.createElement('span');
+         time.textContent = `${formatTime(event.start)} - ${formatTime(event.stop)}`;
+         const title = document.createElement('strong');
+         title.textContent = event.title || '';
+         label.append(time, title);
+         item.append(label);
+         timeline.append(item);
+      });
+      row.append(icon, timeline);
+      fragment.append(row);
+   });
+   grid.append(fragment);
+   grid.scrollLeft = previousStart === undefined
+      ? position(initialTime)
+      : previousLeft + position(Number(previousStart));
+   grid.scrollTop = previousTop;
+   updateProgramHighlights(); // todo: consider doing only when opening the grid view
+   return true;
+}
+
+const programGrid = document.getElementById('program-grid');
+let programDrag = null;
+let suppressProgramClick = false;
+programGrid.addEventListener('pointerdown', event => {
+   if (event.pointerType !== 'mouse' || event.button !== 0) return;
+   event.preventDefault();
+   suppressProgramClick = false;
+   programDrag = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      scrollLeft: programGrid.scrollLeft,
+      scrollTop: programGrid.scrollTop
+   };
+   event.target.setPointerCapture(event.pointerId);
+   programGrid.classList.add('dragging');
+});
+programGrid.addEventListener('pointermove', event => {
+   if (!programDrag || event.pointerId !== programDrag.pointerId) return;
+   if (!suppressProgramClick && Math.hypot(event.clientX - programDrag.x, event.clientY - programDrag.y) < 5) return;
+   suppressProgramClick = true;
+   programGrid.scrollLeft = programDrag.scrollLeft + programDrag.x - event.clientX;
+   programGrid.scrollTop = programDrag.scrollTop + programDrag.y - event.clientY;
+});
+programGrid.addEventListener('lostpointercapture', event => {
+   if (!programDrag || event.pointerId !== programDrag.pointerId) return;
+   programDrag = null;
+   programGrid.classList.remove('dragging');
+});
+programGrid.addEventListener('click', event => {
+   if (event.detail !== 0 && suppressProgramClick) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressProgramClick = false;
+   }
+}, true);
+programGrid.addEventListener('dragstart', event => event.preventDefault());
+
 async function loadEpg() {
    try {
-      epgData = (await tvheadend.getEPG()).map(e => extractEpgData(e));
+      const epgData = (await tvheadend.getEPG()).map(e => extractEpgData(e));
       epgData.forEach(epg => {
          var channel = getChannel(epg.channel);
          updateChannelEpg(channel, epg);
       });
       window.localStorage.setItem('epg_cache', JSON.stringify(epgData));
+      updateKodiSeekDefault();
+      updateKodiSeekButton();
+      if (document.getElementById('tv-program').open) {
+         document.getElementById('program-status').textContent = renderProgram() ? '' : 'Keine Programmdaten verfügbar.';
+      }
+      return true;
    } catch (error) {
       console.warn('Failed to load EPG from server', error);
+      if (document.getElementById('tv-program').open) {
+         renderProgram();
+         document.getElementById('program-status').textContent = 'Programmdaten konnten nicht aktualisiert werden.';
+      }
+      return false;
    }
 }
+
+const programDialog = document.getElementById('tv-program');
+programDialog.addEventListener('close', () => {
+   if (!programDialog.open) {
+      clearTimeout(programHighlightTimer);
+      document.documentElement.classList.remove('program-open');
+   }
+});
+document.querySelectorAll('[data-close]').forEach(button => {
+   button.addEventListener('click', () => document.getElementById(button.dataset.close).close());
+});
+document.getElementById('open-program').addEventListener('click', async () => {
+   document.documentElement.classList.add('program-open');
+   programDialog.showModal();
+   delete programGrid.dataset.timelineStart;
+   document.getElementById('program-status').textContent = 'Programmdaten werden geladen...';
+   renderProgram();
+   if (tvheadend) {
+      await loadEpg();
+   } else {
+      document.getElementById('program-status').textContent = 'Programmdaten sind nicht verfügbar.';
+   }
+});
+document.getElementById('kodi-functions').addEventListener('click', () => {
+   document.getElementById('kodi-functions-dialog').showModal();
+   kodiSeekEdited = false;
+   updateKodiSeekDefault();
+   updateKodiSeekButton();
+   if (tvheadend) loadEpg();
+   updateKodiState();
+});
+document.querySelectorAll('[data-tv-button]').forEach(button => {
+   button.addEventListener('click', () => {
+      const status = document.getElementById('tv-controls-status');
+      if (!window.tv?.connected) {
+         status.textContent = 'Keine Verbindung zum Fernseher.';
+         return;
+      }
+      try {
+         window.tv.clickButton(button.dataset.tvButton);
+         status.textContent = '';
+      } catch (error) {
+         console.error('Failed to send TV button', error);
+         status.textContent = 'Befehl konnte nicht gesendet werden.';
+      }
+   });
+});
 
 function loadCachedEpg() {
    var cached = window.localStorage.getItem('epg_cache');
@@ -217,6 +427,8 @@ function loadCachedEpg() {
          var channel = getChannel(epg.channel);
          updateChannelEpg(channel, epg);
       });
+      updateKodiSeekDefault();
+      updateKodiSeekButton();
    } catch (e) {
       console.warn('Failed to load EPG cache', e);
    }
@@ -303,31 +515,334 @@ function connect_to_tv() {
    }
 }
 
+let kodiPlayback = null;
+let kodiStateVersion = 0;
+let kodiArtworkVersion = 0;
+let kodiArtworkThumbnail = null;
+let kodiArtworkConnection = null;
+let kodiSeekClockTimer = null;
+let kodiSeekEdited = false;
+let kodiSeekDefaultOutOfRange = false;
+const kodiArdTimeShiftDurations = [3 * 60 * 60, 2 * 60 * 60];
+const kodiArdSeekLeadSeconds = 0;
+
+function kodiTimeSeconds(time) {
+   if (!time || !['hours', 'minutes', 'seconds', 'milliseconds'].every(key => Number.isFinite(time[key]))) return null;
+   return time.hours * 3600 + time.minutes * 60 + time.seconds + time.milliseconds / 1000;
+}
+
+function kodiDuration(playback) {
+   const total = kodiTimeSeconds(playback.totaltime);
+   if (total > 0) return total;
+   return Number.isFinite(playback.item.duration) && playback.item.duration > 0 ? playback.item.duration : null;
+}
+
+function kodiPlaybackTitle(playback) {
+   return playback?.playerTitle || playback?.item.title || playback?.item.label || '';
+}
+
+async function updateKodiArtwork(thumbnail) {
+   const connection = kodi;
+   if (thumbnail === kodiArtworkThumbnail && connection === kodiArtworkConnection) return;
+   kodiArtworkThumbnail = thumbnail;
+   kodiArtworkConnection = connection;
+   const version = ++kodiArtworkVersion;
+   const image = document.getElementById('kodi-player-thumbnail');
+   const status = document.getElementById('kodi-artwork-status');
+   image.hidden = true;
+   image.removeAttribute('src');
+   status.textContent = '';
+   if (!thumbnail) return;
+   try {
+      if (!connection?.isConnected()) throw new Error('Kodi is not connected');
+      const url = await connection.getArtworkUrl(thumbnail);
+      if (version !== kodiArtworkVersion || connection !== kodi) return;
+      image.onload = () => {
+         if (version === kodiArtworkVersion && connection === kodi) image.hidden = false;
+      };
+      image.onerror = () => {
+         if (version !== kodiArtworkVersion || connection !== kodi) return;
+         image.hidden = true;
+         kodiArtworkThumbnail = null;
+         status.textContent = 'Kodi-Bild konnte nicht geladen werden. Bitte Kodi-HTTP-Zugriff prüfen.';
+      };
+      image.src = url;
+   } catch (error) {
+      if (version !== kodiArtworkVersion || connection !== kodi) return;
+      kodiArtworkThumbnail = null;
+      status.textContent = 'Kodi-Bild konnte nicht geladen werden. Bitte Kodi-HTTP-Zugriff prüfen.';
+   }
+}
+
+function kodiSeekTarget() {
+   const hoursInput = document.getElementById('kodi-seek-hours');
+   const hours = hoursInput.value === '' && !hoursInput.validity.badInput ? 0 : hoursInput.valueAsNumber;
+   const minutes = document.getElementById('kodi-seek-minutes').valueAsNumber;
+   if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isInteger(minutes) || minutes < 0 || minutes > 59) return null;
+   const totalSeconds = hours * 3600 + minutes * 60;
+   return Number.isSafeInteger(totalSeconds) ? { hours, minutes, seconds: 0 } : null;
+}
+
+function kodiSeekSeconds(time) {
+   return time.hours * 3600 + time.minutes * 60 + time.seconds;
+}
+
+function isKodiArdTimeShift(playback) {
+   return typeof playback?.item.thumbnail === 'string'
+      && playback.item.thumbnail.includes('plugin.video.ardundzdf')
+      && kodiArdTimeShiftDurations.includes(Math.round(kodiDuration(playback)))
+}
+
+function kodiSeekPosition(playback, target) {
+   if (!target || !isKodiArdTimeShift(playback)) return target;
+   if (target.hours > 23) return null;
+   const now = new Date();
+   const currentSeconds = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+   const secondsPerDay = 24 * 60 * 60;
+   const secondsAgo = (currentSeconds - kodiSeekSeconds(target) + secondsPerDay) % secondsPerDay;
+   const duration = kodiDuration(playback);
+   if (secondsAgo > duration) return null;
+   const positionSeconds = Math.min(Math.floor(duration), Math.round(Math.max(0, duration - secondsAgo - kodiArdSeekLeadSeconds)));
+   return {
+      hours: Math.floor(positionSeconds / 3600),
+      minutes: Math.floor(positionSeconds / 60) % 60,
+      seconds: positionSeconds % 60
+   };
+}
+
+function updateKodiSeekDefault() {
+   const status = document.getElementById('kodi-seek-epg-status');
+   kodiSeekDefaultOutOfRange = false;
+   if (!isKodiArdTimeShift(kodiPlayback) || kodiSeekEdited) {
+      if (status.textContent) status.textContent = '';
+      return;
+   }
+   const name = kodiPlaybackTitle(kodiPlayback);
+   const channel = name && config.channels ? getChannel(name) : null;
+   const now = Date.now();
+   const current = channel?.epg?.find(event =>
+      event.start.getTime() <= now && now < event.stop.getTime()
+   );
+   const hours = document.getElementById('kodi-seek-hours');
+   const minutes = document.getElementById('kodi-seek-minutes');
+   if (!current) {
+      if (hours.value) hours.value = '';
+      if (minutes.value) minutes.value = '';
+      const message = 'Kein aktueller Programmbeginn verfügbar. Bitte Uhrzeit eingeben.';
+      if (status.textContent !== message) status.textContent = message;
+      return;
+   }
+   const startHours = String(current.start.getHours());
+   const startMinutes = String(current.start.getMinutes());
+   if (hours.value !== startHours) hours.value = startHours;
+   if (minutes.value !== startMinutes) minutes.value = startMinutes;
+   const currentSecond = Math.floor(now / 1000);
+   const startSecond = Math.floor(current.start.getTime() / 60000) * 60;
+   kodiSeekDefaultOutOfRange = currentSecond - startSecond > kodiDuration(kodiPlayback);
+   const message = kodiSeekDefaultOutOfRange ? 'Der Programmbeginn liegt außerhalb des verfügbaren Zeitraums.' : '';
+   if (status.textContent !== message) status.textContent = message;
+}
+
+function updateKodiSeekButton() {
+   const target = kodiSeekPosition(kodiPlayback, kodiSeekTarget());
+   const duration = kodiPlayback ? kodiDuration(kodiPlayback) : null;
+   document.getElementById('kodi-seek-submit').disabled =
+      !kodiPlayback?.canseek || duration === null || !target || kodiSeekDefaultOutOfRange || kodiSeekSeconds(target) > duration;
+}
+
+function updateKodiSeekClock() {
+   clearTimeout(kodiSeekClockTimer);
+   kodiSeekClockTimer = null;
+   if (!isKodiArdTimeShift(kodiPlayback)) return;
+   kodiSeekClockTimer = setTimeout(() => {
+      updateKodiSeekDefault();
+      updateKodiSeekButton();
+      updateKodiSeekClock();
+   }, 1000 - Date.now() % 1000);
+}
+
+function renderKodiPlayback(playback) {
+   if (isKodiArdTimeShift(playback) &&
+      (!isKodiArdTimeShift(kodiPlayback) || playback.playerId !== kodiPlayback.playerId ||
+       kodiPlaybackTitle(playback) !== kodiPlaybackTitle(kodiPlayback))) {
+      kodiSeekEdited = false;
+   }
+   kodiPlayback = playback;
+   updateKodiArtwork(playback?.item.thumbnail || null);
+   const clockSeek = isKodiArdTimeShift(playback);
+   document.getElementById('kodi-seek-label').textContent = clockSeek ? 'Uhrzeit' : 'Springen zu';
+   document.querySelector('#kodi-seek fieldset').setAttribute('aria-label', clockSeek ? 'Springen zu (Uhrzeit)' : 'Springen zu');
+   updateKodiSeekDefault();
+   updateKodiSeekButton();
+   updateKodiSeekClock();
+   document.getElementById('kodi-player').hidden = !playback;
+   document.getElementById('kodi-player-buttons').hidden = !playback;
+   document.getElementById('stop').style.display = playback ? '' : 'none';
+   const showMainPlayback = playback && playback.item.channeltype !== 'tv';
+   document.getElementById('play').style.display = showMainPlayback && playback.speed === 0 ? '' : 'none';
+   document.getElementById('pause').style.display = showMainPlayback && playback.speed !== 0 ? '' : 'none';
+   const summary = document.getElementById('kodi').querySelector('.epg-title');
+   if (!playback) {
+      summary.textContent = '';
+      return;
+   }
+
+   const title = kodiPlaybackTitle(playback) || 'Unbekannter Titel';
+   const duration = kodiDuration(playback);
+   const live = playback.live === true || playback.item.channeltype === 'tv' || playback.item.channeltype === 'radio';
+   const elapsed = kodiTimeSeconds(playback.time);
+   let finish = '';
+   if (duration !== null && elapsed !== null && playback.speed >= 0) {
+      const speed = playback.speed || 1;
+      finish = formatTime(new Date(Date.now() + Math.max(0, duration - elapsed) * 1000 / speed));
+   }
+   const durationText = duration === null ? '' : `${Math.floor(duration / 3600)}:${String(Math.floor(duration / 60) % 60).padStart(2, '0')}`;
+   summary.textContent = live || clockSeek
+      ? title
+      : [finish, durationText && `(${durationText})`, title].filter(Boolean).join(' ');
+   document.getElementById('kodi-play').hidden = playback.speed !== 0;
+   document.getElementById('kodi-pause').hidden = playback.speed === 0;
+   document.getElementById('kodi-player-name').textContent = title;
+   document.getElementById('kodi-player-duration').hidden = live || clockSeek || duration === null;
+   document.getElementById('kodi-player-finish').hidden = live || clockSeek || duration === null;
+   document.getElementById('kodi-player-duration').textContent = duration === null
+      ? 'Laufzeit nicht verfügbar'
+      : `${Math.round(duration / 60)} Minuten`;
+   document.getElementById('kodi-player-finish').textContent = finish
+      ? `${playback.speed === 0 ? 'Ende nach Fortsetzung' : 'Ende'}: ${finish}`
+      : 'Ende: nicht verfügbar';
+   renderKodiPlot(document.getElementById('kodi-player-plot'), playback.item.plot || playback.item.description || 'Keine Beschreibung verfügbar.');
+   const canSeek = playback.canseek && duration !== null;
+   document.querySelector('#kodi-seek fieldset').disabled = !canSeek;
+   const seekUnavailable = document.getElementById('kodi-seek-unavailable');
+   seekUnavailable.textContent = playback.canseek && duration === null
+      ? 'Springen ist ohne bekannte Wiedergabedauer nicht verfügbar.'
+      : 'Springen ist für diesen Stream nicht verfügbar.';
+   seekUnavailable.hidden = canSeek;
+}
+
+async function updateKodiState() {
+   const connection = kodi;
+   const version = ++kodiStateVersion;
+   const status = document.getElementById('kodi-player-status');
+   if (!connection?.isConnected()) {
+      renderKodiPlayback(null);
+      status.textContent = 'Keine Verbindung zu Kodi.';
+      return;
+   }
+   try {
+      if (version !== kodiStateVersion || connection !== kodi) return;
+      const playback = await kodi.getPlayback();
+      renderKodiPlayback(playback);
+      status.textContent = '';
+   } catch (error) {
+      if (version !== kodiStateVersion || connection !== kodi) return;
+      console.error('Failed to load Kodi playback state', error);
+      renderKodiPlayback(null);
+      status.textContent = 'Kodi-Wiedergabe konnte nicht geladen werden.';
+   }
+}
+
+async function runKodiCommand(command) {
+   const status = document.getElementById('kodi-player-status');
+   if (!kodiPlayback || !kodi?.isConnected()) {
+      status.textContent = 'Keine aktive Kodi-Wiedergabe.';
+      return;
+   }
+   try {
+      await command(kodi, kodiPlayback);
+      await updateKodiState();
+   } catch (error) {
+      console.error('Failed to control Kodi playback', error);
+      status.textContent = 'Kodi-Befehl konnte nicht ausgeführt werden.';
+   }
+}
+
+document.getElementById('kodi-fullscreen').addEventListener('click', () => runKodiCommand(connection => connection.setFullscreen()));
+document.getElementById('kodi-play').addEventListener('click', () => runKodiCommand((connection, player) => connection.playPause(player.playerId, true)));
+document.getElementById('kodi-pause').addEventListener('click', () => runKodiCommand((connection, player) => connection.playPause(player.playerId, false)));
+document.getElementById('kodi-stop').addEventListener('click', () => runKodiCommand((connection, player) => connection.stopPlayer(player.playerId)));
+const kodiSeekHours = document.getElementById('kodi-seek-hours');
+const kodiSeekMinutes = document.getElementById('kodi-seek-minutes');
+function onKodiSeekInput() {
+   if (isKodiArdTimeShift(kodiPlayback)) kodiSeekEdited = true;
+   updateKodiSeekDefault();
+   updateKodiSeekButton();
+}
+
+function changeKodiSeekHours(direction) {
+   const hours = kodiSeekHours.value === '' && !kodiSeekHours.validity.badInput ? 0 : kodiSeekHours.valueAsNumber;
+   const clockSeek = isKodiArdTimeShift(kodiPlayback);
+   if (!Number.isSafeInteger(hours) || hours < 0 || (clockSeek && hours > 23)) {
+      document.getElementById('kodi-player-status').textContent = 'Bitte eine gültige Zeit eingeben.';
+      return;
+   }
+   const nextHours = clockSeek ? (hours + direction + 24) % 24 : Math.max(0, hours + direction);
+   if (!Number.isSafeInteger(nextHours * 3600)) {
+      document.getElementById('kodi-player-status').textContent = 'Bitte eine gültige Zeit eingeben.';
+      return;
+   }
+   kodiSeekHours.value = String(nextHours);
+   onKodiSeekInput();
+}
+
+document.getElementById('kodi-hours-increase').addEventListener('click', () => changeKodiSeekHours(1));
+document.getElementById('kodi-hours-decrease').addEventListener('click', () => changeKodiSeekHours(-1));
+function changeKodiSeekMinutes(direction) {
+   const minutes = kodiSeekMinutes.valueAsNumber;
+   if (!Number.isInteger(minutes) || minutes < 0 || minutes > 59) {
+      document.getElementById('kodi-player-status').textContent = 'Bitte eine gültige Zeit eingeben.';
+      return;
+   }
+   kodiSeekMinutes.value = String((minutes + direction + 60) % 60);
+   onKodiSeekInput();
+}
+document.getElementById('kodi-minutes-increase').addEventListener('click', () => changeKodiSeekMinutes(1));
+document.getElementById('kodi-minutes-decrease').addEventListener('click', () => changeKodiSeekMinutes(-1));
+kodiSeekMinutes.addEventListener('keydown', event => {
+   if ((event.key === 'ArrowDown' && kodiSeekMinutes.valueAsNumber === 0)
+      || (event.key === 'ArrowUp' && kodiSeekMinutes.valueAsNumber === 59)) {
+      event.preventDefault();
+      changeKodiSeekMinutes(event.key === 'ArrowDown' ? -1 : 1);
+   }
+});
+kodiSeekHours.addEventListener('input', onKodiSeekInput);
+kodiSeekMinutes.addEventListener('input', onKodiSeekInput);
+document.getElementById('kodi-seek').addEventListener('submit', event => {
+   event.preventDefault();
+   const target = kodiSeekTarget();
+   const status = document.getElementById('kodi-player-status');
+   if (!target) {
+      status.textContent = 'Bitte eine gültige Zeit eingeben.';
+      return;
+   }
+   const duration = kodiPlayback && kodiDuration(kodiPlayback);
+   if (!kodiPlayback?.canseek) {
+      status.textContent = 'Springen ist für diesen Stream nicht verfügbar.';
+      return;
+   }
+   if (duration === null) {
+      status.textContent = 'Springen ist ohne bekannte Wiedergabedauer nicht verfügbar.';
+      return;
+   }
+   const position = kodiSeekPosition(kodiPlayback, target);
+   if (!position || kodiSeekDefaultOutOfRange || kodiSeekSeconds(position) > duration) {
+      updateKodiSeekButton();
+      return;
+   }
+   runKodiCommand((connection, player) => connection.seek(player.playerId, position.hours, position.minutes, position.seconds));
+});
+
 async function handleKodiEvent(event) {
    switch (event.method) {
       case 'Player.OnPlay':
       case 'Player.OnResume':
-         document.getElementById('stop').style.display = '';
-         var d = await kodi.getPlayerInfos();
-         if (event?.params?.data?.item?.channeltype) {
-            document.getElementById('kodi').querySelector('.epg-title').innerHTML = sanitize(d.title);
-         } else {
-            // display duration without seconds
-            document.getElementById('kodi').querySelector('.epg-title').innerHTML = `${d.finishtime} (${d.duration.substring(0, d.duration.length - 3)}) ${sanitize(d.title)}`;
-            document.getElementById('pause').style.display = '';
-         }
-         break;
       case 'Player.OnPause':
-         if (event.params.data.item?.channeltype != 'tv') {
-            document.getElementById('play').style.display = 'none';
-            document.getElementById('pause').style.display = '';
-         }
-         break;
       case 'Player.OnStop':
-         document.getElementById('kodi').querySelector('.epg-title').innerHTML = '';
-         document.getElementById('stop').style.display = 'none';
-         document.getElementById('pause').style.display = 'none';
-         document.getElementById('play').style.display = 'none';
+      case 'Player.OnSeek':
+      case 'Player.OnAVStart':
+      case 'Player.OnSpeedChanged':
+         await updateKodiState();
          break;
       case 'Input.OnInputRequested':
          document.getElementById('kodi-input').value = event?.params?.data?.value ?? '';
@@ -341,36 +856,42 @@ async function handleKodiEvent(event) {
    }
 }
 
-async function updateKodiState() {
-   var playerInfo = await kodi.getPlayerInfos();
-   if (playerInfo) {
-      handleKodiEvent({ method: "Player.OnResume" });
-   } else {
-      handleKodiEvent({ method: "Player.OnStop" });
-   }
-}
+let kodiConnecting = false;
 
 async function connect_to_kodi() {
-   if (kodi?.isConnected()) {
+   if (kodi?.isConnected() || kodiConnecting) {
       return;
    }
-   kodi?.close();
-   console.info('connecting kodi..');
-   kodi = new Kodi(config.kodi_url);
-   await kodi.connect();
-   console.info('connected to kodi');
-   document.getElementById('kodi-status').classList.add('connected');
-   kodi.onclose = () => {
-      document.getElementById('kodi-status').classList.remove('connected');
-      console.debug('kodi connection closed');
-   };
-   kodi.eventHandler = handleKodiEvent;
-   if (window.SWITCH_TV_ON) {
-      kodi.switchOnTv();
-      delete window.SWITCH_TV_ON;
+   kodiConnecting = true;
+   try {
+      kodi?.close();
+      console.info('connecting kodi..');
+      kodi = new Kodi(config.kodi_url);
+      await kodi.connect();
+      console.info('connected to kodi');
+      document.getElementById('kodi-status').classList.add('connected');
+      const connection = kodi;
+      kodi.onclose = () => {
+         if (connection !== kodi) return;
+         document.getElementById('kodi-status').classList.remove('connected');
+         ++kodiStateVersion;
+         renderKodiPlayback(null);
+         document.getElementById('kodi-player-status').textContent = 'Keine Verbindung zu Kodi.';
+         console.debug('kodi connection closed');
+      };
+      kodi.eventHandler = handleKodiEvent;
+      if (window.SWITCH_TV_ON) {
+         kodi.switchOnTv();
+         delete window.SWITCH_TV_ON;
+      }
+      window.kodi = kodi;
+      await updateKodiState();
+   } catch (error) {
+      console.error('Failed to connect to Kodi', error);
+      document.getElementById('kodi-player-status').textContent = 'Keine Verbindung zu Kodi.';
+   } finally {
+      kodiConnecting = false;
    }
-   window.kodi = kodi;
-   updateKodiState();
 }
 
 // initialization

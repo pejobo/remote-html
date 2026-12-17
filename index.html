@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+   <meta charset="utf-8">
    <meta name="viewport" content="width=device-width, initial-scale=0.5, maximum-scale=0.5, user-scalable=no">
    <link rel="stylesheet" href="styles.css">
    <link rel="icon" type="image/x-icon" href="favicon.png">
@@ -12,11 +13,13 @@
      <input id="volume-slider" type="range" min="0" max="100" value="0" />
      <div class='grid-item' id='power' data-target='none'><img src='power.svg' /></div>
 
-     <div class='grid-item' data-target='actualsource' data-kodikey='escape'><img id='home' src='home.svg' /></div>
+     <button class='grid-item remote-action' id='open-program' type='button' aria-label='TV-Programm öffnen' aria-haspopup='dialog'>
+        <svg viewBox='0 0 24 24' aria-hidden='true'><rect x='3' y='5' width='18' height='15' rx='2'/><path d='M8 3v4M16 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01'/></svg>
+     </button>
      <div class='grid-item'></div>
      <div class='grid-item' id='up' data-target='actualsource'><img src='up.svg' /></div>
      <div class='grid-item'></div>
-     <div class='grid-item' id='menu' data-target='actualsource'><img src='menu.svg' /></div>  
+     <div class='grid-item' id='menu' data-target='actualsource'><img src='menu.svg' /></div>
 
      <div class='grid-item'></div>
      <div class='grid-item' id='left' data-target='actualsource'><img src='left.svg' /></div>
@@ -35,12 +38,100 @@
      <div class='channel' id='kodi'>
         <span class='connection-status' id='kodi-status'></span>
         <img class='channel-icon' src='kodi.png' alt='Kodi' />
-        <div class='epg'>
-           <div class='epg-title'>&nbsp;</div>
-           <div class='epg-desc'>&nbsp;</div>
-        </div>
+        <button class='epg' id='kodi-functions' type='button' aria-label='Fernbedienung öffnen' aria-haspopup='dialog'>
+           <span class='epg-title'>&nbsp;</span>
+           <span class='epg-desc'>&nbsp;</span>
+        </button>
      </div>
   </div>
+
+  <div class='channel-controls'>
+     <button type='button' class='channel-menu' data-tv-button='MENU' aria-label='TV-Menü'>
+        <svg viewBox='0 0 24 24' aria-hidden='true'>
+           <defs>
+              <rect id='gear-tooth' x='10.2' y='1.5' width='3.6' height='5.5' rx='0.4'/>
+              <mask id='gear-center'>
+                 <rect width='24' height='24' fill='white'/>
+                 <circle cx='12' cy='12' r='3' fill='black'/>
+              </mask>
+           </defs>
+           <g mask='url(#gear-center)'>
+              <circle cx='12' cy='12' r='7.5'/>
+              <use href='#gear-tooth'/>
+              <use href='#gear-tooth' transform='rotate(45 12 12)'/>
+              <use href='#gear-tooth' transform='rotate(90 12 12)'/>
+              <use href='#gear-tooth' transform='rotate(135 12 12)'/>
+              <use href='#gear-tooth' transform='rotate(180 12 12)'/>
+              <use href='#gear-tooth' transform='rotate(225 12 12)'/>
+              <use href='#gear-tooth' transform='rotate(270 12 12)'/>
+              <use href='#gear-tooth' transform='rotate(315 12 12)'/>
+           </g>
+        </svg>
+     </button>
+     <button type='button' class='color-button red' data-tv-button='RED' aria-label='Rot'></button>
+     <button type='button' class='color-button green' data-tv-button='GREEN' aria-label='Grün'></button>
+     <button type='button' class='color-button yellow' data-tv-button='YELLOW' aria-label='Gelb'></button>
+     <button type='button' class='color-button blue' data-tv-button='BLUE' aria-label='Blau'></button>
+  </div>
+  <p id='tv-controls-status' role='status'></p>
+
+  <dialog id='kodi-functions-dialog' class='page-overlay' aria-label='Fernbedienung'>
+     <div class='overlay-heading'>
+        <button type='button' class='close-overlay' data-close='kodi-functions-dialog' aria-label='Fernbedienung schließen'>&#x2715;</button>
+     </div>
+     <div class='tv-function-controls'>
+        <div class='remote-navigation'>
+           <button type='button' id='home' data-target='actualsource' data-kodikey='escape' aria-label='Home'><img src='home.svg' alt='' /></button>
+           <button type='button' data-target='actualsource' data-remote-key='back' data-kodikey='backspace' aria-label='Back'><img src='back.svg' alt='' /></button>
+           <button type='button' data-target='actualsource' data-remote-key='menu' aria-label='Menu'><img src='menu.svg' alt='' /></button>
+           <div class='kodi-player-buttons' id='kodi-player-buttons' hidden>
+              <button type='button' id='kodi-fullscreen' aria-label='Vollbild'><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/></svg></button>
+              <button type='button' id='kodi-play' aria-label='Play'><img src='play.svg' alt='' /></button>
+              <button type='button' id='kodi-pause' aria-label='Pause'><img src='pause.svg' alt='' /></button>
+              <button type='button' id='kodi-stop' aria-label='Stop'><img src='stop.svg' alt='' /></button>
+           </div>
+        </div>
+        <section id='kodi-player' hidden aria-label='Kodi-Wiedergabe'>
+           <div class='kodi-playback-details'>
+              <span id='kodi-player-duration'></span>
+              <span id='kodi-player-finish'></span>
+              <form id='kodi-seek'>
+                 <fieldset aria-label='Springen zu'>
+                    <span id='kodi-seek-label'>Springen zu</span>
+                    <span class='kodi-time-control'>
+                       <button type='button' id='kodi-hours-decrease' aria-label='Stunden verringern'>&minus;</button>
+                       <input id='kodi-seek-hours' type='number' min='0' step='1' value='0' inputmode='numeric' aria-label='Stunden'>
+                       <button type='button' id='kodi-hours-increase' aria-label='Stunden erhöhen'>+</button>
+                    </span>
+                    <span aria-hidden='true'>:</span>
+                    <span class='kodi-time-control'>
+                       <button type='button' id='kodi-minutes-decrease' aria-label='Minuten verringern'>&minus;</button>
+                       <input id='kodi-seek-minutes' type='number' min='0' max='59' step='1' value='0' required inputmode='numeric' aria-label='Minuten'>
+                       <button type='button' id='kodi-minutes-increase' aria-label='Minuten erhöhen'>+</button>
+                    </span>
+                    <button type='submit' id='kodi-seek-submit' aria-label='Springen' disabled><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 5l11 7-11 7zM19 5v14'/></svg></button>
+                 </fieldset>
+              </form>
+           </div>
+           <img id='kodi-player-thumbnail' alt='' hidden>
+           <p id='kodi-artwork-status' role='status'></p>
+           <p id='kodi-player-name'></p>
+           <p id='kodi-seek-epg-status' role='status'></p>
+           <p id='kodi-seek-unavailable' hidden>Springen ist für diesen Stream nicht verfügbar.</p>
+           <p id='kodi-player-plot'></p>
+        </section>
+        <p id='kodi-player-status' role='status'></p>
+     </div>
+  </dialog>
+
+  <dialog id='tv-program' class='page-overlay' aria-labelledby='tv-program-title'>
+     <div class='overlay-heading'>
+        <h1 id='tv-program-title'>TV-Programm</h1>
+        <button type='button' class='close-overlay' data-close='tv-program' aria-label='TV-Programm schließen'>&#x2715;</button>
+     </div>
+     <p id='program-status' role='status'></p>
+     <div id='program-grid' class='program-grid' role='region' aria-label='TV-Programm' tabindex='0'></div>
+  </dialog>
   
   <dialog id='kodi-textinput'>
      <button type="button" id="kodi-input-cancel">&#x2715;</button>
@@ -60,6 +151,7 @@
   <script src='tv.js'></script>
   <script src='tvh.js'></script>
   <script src='kodi.js'></script>
+  <script src='kodi-format.js'></script>
   <script src='holdrepeat.js'></script>
   <script src='app.js'></script>
 </body>

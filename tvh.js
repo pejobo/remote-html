@@ -14,6 +14,9 @@ class TVH {
 
    async getEPG(limit = 400) {
       var response = await fetch(this.url + "/api/epg/events/grid?channelTag=TV%20channels&limit=" + limit);
+      if (!response.ok) {
+         throw new Error(`TVHeadend EPG request failed: ${response.status}`);
+      }
       var data = await response.json();
       return data.entries;
    }

@@ -6,6 +6,7 @@
   --text-muted: #888;
   --border: #555;
   --channel-bg: #1e1e1e;
+  --program-current: #414141;
   --epg-bg: rgba(30, 30, 30, 0.9);
   --btn-bg: #ffffff22;
   --btn-color: #bbb;
@@ -15,6 +16,372 @@ body {
   background-color: var(--bg);
   color: var(--text);
   margin: 0;
+}
+
+html.program-open,
+html.program-open body {
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+}
+
+.remote-action {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  width: 100%;
+}
+
+.remote-action svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  contain: size;
+  fill: none;
+  stroke: white;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.overlay-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.overlay-heading h1 {
+  margin: 0;
+  font-size: 1.3em;
+}
+
+dialog .close-overlay {
+  border: 0;
+  background: none;
+  font-size: 1.3em;
+  padding: 0.4em;
+}
+
+.page-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  border-radius: 0;
+  padding: 1em;
+  font-size: 2em;
+  overflow: auto;
+}
+
+.tv-function-controls {
+  max-width: 24em;
+  margin: 2em auto;
+}
+
+#kodi-functions-dialog .overlay-heading {
+  justify-content: flex-end;
+}
+
+.remote-navigation {
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+}
+
+dialog .remote-navigation button {
+  flex: 1 1 0;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.25em;
+  border: 0;
+  background: transparent;
+}
+
+.remote-navigation img,
+.remote-navigation svg {
+  display: block;
+  width: min(2em, 100%);
+  height: auto;
+  aspect-ratio: 1;
+  margin: auto;
+}
+
+.color-button.red { background: #c62828; }
+.color-button.green { background: #2e7d32; }
+.color-button.yellow { background: #f9a825; }
+.color-button.blue { background: #1565c0; }
+
+#kodi-player {
+  margin-top: 1.5em;
+}
+
+.kodi-player-buttons {
+  display: flex;
+  flex: 3 1 0;
+  min-width: 0;
+}
+
+.kodi-player-buttons[hidden] {
+  display: none;
+}
+
+#kodi-fullscreen svg {
+  fill: none;
+  stroke: white;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#kodi-player-thumbnail {
+  display: block;
+  max-width: 100%;
+  max-height: 12em;
+  object-fit: contain;
+}
+
+#kodi-player-thumbnail[hidden] {
+  display: none;
+}
+
+#kodi-artwork-status:empty,
+#kodi-seek-epg-status:empty {
+  display: none;
+}
+
+#kodi-player-name {
+  font-weight: bold;
+}
+
+.kodi-playback-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em 1em;
+  font-size: 0.75em;
+}
+
+.kodi-playback-details > span {
+  white-space: nowrap;
+}
+
+#kodi-player-plot {
+  white-space: pre-wrap;
+}
+
+#kodi-seek {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#kodi-seek fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25em;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#kodi-seek input {
+  width: 2.2em;
+  min-height: 44px;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 0.21em;
+}
+
+#kodi-seek button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.25em 0.45em;
+}
+
+@media (pointer: coarse) {
+  #kodi-seek input,
+  #kodi-seek button {
+    min-width: 88px;
+    min-height: 88px;
+  }
+}
+
+#kodi-seek-submit svg {
+  display: block;
+  width: 1.2em;
+  height: 1.2em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.kodi-time-control {
+  display: inline-flex;
+  align-items: center;
+}
+
+#kodi-seek-hours,
+#kodi-seek-minutes {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+#kodi-seek-hours::-webkit-inner-spin-button,
+#kodi-seek-hours::-webkit-outer-spin-button,
+#kodi-seek-minutes::-webkit-inner-spin-button,
+#kodi-seek-minutes::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+#tv-program[open] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+
+#tv-program .overlay-heading {
+  flex: none;
+  padding: 0.5em 1em;
+}
+
+#program-status {
+  flex: none;
+  margin: 0 1em 0.5em;
+}
+
+#program-status:empty {
+  display: none;
+}
+
+.program-grid {
+  --program-channel-width: 4em;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+  position: relative;
+  scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.program-grid::-webkit-scrollbar {
+  display: none;
+}
+
+.program-grid.dragging,
+.program-grid.dragging * {
+  cursor: grabbing;
+}
+
+.program-row {
+  display: flex;
+  width: max-content;
+}
+
+.program-channel {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: 0 0 var(--program-channel-width);
+  width: var(--program-channel-width);
+  height: 4em;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.program-channel img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.program-timeline {
+  position: relative;
+  height: 4em;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+}
+
+.program-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface2);
+}
+
+.program-header .program-channel,
+.program-header .program-timeline {
+  height: 1.1em;
+}
+
+.program-time {
+  position: absolute;
+  border-left: 1px solid var(--border);
+  padding-left: 0.25em;
+  white-space: nowrap;
+  font-size: 0.7em;
+}
+
+dialog .program-event {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  padding: 0.3em;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+  overflow: hidden;
+  overflow: clip;
+  text-align: left;
+}
+
+dialog .program-event.is-current {
+  background: var(--program-current);
+}
+
+.program-event-label {
+  position: sticky;
+  left: var(--program-channel-width);
+  align-self: flex-start;
+  width: max-content;
+  max-width: 100%;
+}
+
+.program-event-label strong,
+.program-event-label span {
+  display: block;
+}
+
+.program-event-label strong {
+  font-size: 0.7em;
+}
+
+.program-event-label span {
+  font-size: 0.56em;
 }
 
 dialog {
@@ -68,6 +435,39 @@ input[type="range"] {
 .channels {
   overflow-y: auto;
   bottom: 0px;
+}
+.channel-controls {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5em;
+  padding: 1em;
+}
+.channel-controls button {
+  justify-self: center;
+  width: min(4em, 100%);
+  aspect-ratio: 1;
+  padding: 0;
+  cursor: pointer;
+}
+.channel-menu {
+  border: 0;
+  background: transparent;
+}
+.channel-menu svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--text);
+}
+.channel-controls .color-button {
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+}
+#tv-controls-status {
+  margin: 0 1em 1em;
+}
+#tv-controls-status:empty {
+  display: none;
 }
 .channel {
   display: grid;
@@ -169,6 +569,17 @@ input[type="range"] {
 #kodi {
   position: relative;
 }
+#kodi-functions {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#kodi-functions span {
+  display: block;
+}
 .connection-status {
   position: absolute;
   top: 4px;
@@ -177,6 +588,7 @@ input[type="range"] {
   height: 12px;
   border-radius: 50%;
   background-color: #888;
+  pointer-events: none;
 }
 .connection-status.connected {
   background-color: #4CAF50;
