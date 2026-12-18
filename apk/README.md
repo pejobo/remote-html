@@ -7,8 +7,8 @@ wget -O gradle/wrapper/gradle-wrapper.jar \
 sha256sum gradle/wrapper/gradle-wrapper.jar
 # expected: d3b261c2820e9e3d8d639ed084900f11f4a86050a8f83342ade7b6bc9b0d2bdd
 
-# 1. Install prerequisites (JDK already on this machine)
-sudo apt install openjdk-21-jdk   # already installed
+# 1. Install prerequisites
+sudo apt install openjdk-21-jdk
 
 # 2. Get Android SDK command-line tools + accept licenses
 mkdir -p ~/android-sdk/cmdline-tools
@@ -27,4 +27,5 @@ cd apk/
 # → app/build/outputs/apk/debug/app-debug.apk
 
 # 4. Install
+(Turn on USB-Debugging on your Android device first, check connection with "adb devices". If it's not working try switching USB plug.)
 adb install app/build/outputs/apk/debug/app-debug.apk

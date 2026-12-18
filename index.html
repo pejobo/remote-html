@@ -95,33 +95,44 @@
            <div class='kodi-playback-details'>
               <span id='kodi-player-duration'></span>
               <span id='kodi-player-finish'></span>
-              <form id='kodi-seek'>
-                 <fieldset aria-label='Springen zu'>
-                    <span id='kodi-seek-label'>Springen zu</span>
-                    <span class='kodi-time-control'>
-                       <button type='button' id='kodi-hours-decrease' aria-label='Stunden verringern'>&minus;</button>
-                       <input id='kodi-seek-hours' type='number' min='0' step='1' value='0' inputmode='numeric' aria-label='Stunden'>
-                       <button type='button' id='kodi-hours-increase' aria-label='Stunden erhöhen'>+</button>
-                    </span>
-                    <span aria-hidden='true'>:</span>
-                    <span class='kodi-time-control'>
-                       <button type='button' id='kodi-minutes-decrease' aria-label='Minuten verringern'>&minus;</button>
-                       <input id='kodi-seek-minutes' type='number' min='0' max='59' step='1' value='0' required inputmode='numeric' aria-label='Minuten'>
-                       <button type='button' id='kodi-minutes-increase' aria-label='Minuten erhöhen'>+</button>
-                    </span>
-                    <button type='submit' id='kodi-seek-submit' aria-label='Springen' disabled><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 5l11 7-11 7zM19 5v14'/></svg></button>
-                 </fieldset>
-              </form>
+              <button type='button' id='kodi-seek-open' aria-haspopup='dialog' disabled>Springe zu</button>
            </div>
            <img id='kodi-player-thumbnail' alt='' hidden>
            <p id='kodi-artwork-status' role='status'></p>
            <p id='kodi-player-name'></p>
-           <p id='kodi-seek-epg-status' role='status'></p>
            <p id='kodi-seek-unavailable' hidden>Springen ist für diesen Stream nicht verfügbar.</p>
            <p id='kodi-player-plot'></p>
         </section>
         <p id='kodi-player-status' role='status'></p>
      </div>
+  </dialog>
+
+  <dialog id='kodi-seek-dialog' aria-label='Springe zu'>
+     <form id='kodi-seek'>
+        <div class='overlay-heading'>
+           <button type='button' id='kodi-seek-cancel' class='close-overlay' aria-label='Schließen'>&#x2715;</button>
+        </div>
+        <div id='kodi-seek-display' role='group' aria-label='Zeit eingeben'></div>
+        <p id='kodi-seek-range'></p>
+        <p id='kodi-seek-epg-status' role='status'></p>
+        <input id='kodi-seek-hours' type='number' value='0' hidden>
+        <input id='kodi-seek-minutes' type='number' value='0' hidden>
+        <div class='kodi-seek-keypad'>
+           <button type='button' data-seek-digit='1'>1</button>
+           <button type='button' data-seek-digit='2'>2</button>
+           <button type='button' data-seek-digit='3'>3</button>
+           <button type='button' data-seek-digit='4'>4</button>
+           <button type='button' data-seek-digit='5'>5</button>
+           <button type='button' data-seek-digit='6'>6</button>
+           <button type='button' data-seek-digit='7'>7</button>
+           <button type='button' data-seek-digit='8'>8</button>
+           <button type='button' data-seek-digit='9'>9</button>
+           <button type='button' data-seek-digit='0'>0</button>
+        </div>
+        <div class='kodi-seek-actions'>
+           <button type='submit' id='kodi-seek-submit' disabled>Springen</button>
+        </div>
+     </form>
   </dialog>
 
   <dialog id='tv-program' class='page-overlay' aria-labelledby='tv-program-title'>

@@ -18,8 +18,8 @@ body {
   margin: 0;
 }
 
-html.program-open,
-html.program-open body {
+html.page-overlay-open,
+html.page-overlay-open body {
   overflow: hidden;
 }
 
@@ -91,7 +91,24 @@ dialog .close-overlay {
 }
 
 #kodi-functions-dialog .overlay-heading {
+  flex: none;
   justify-content: flex-end;
+}
+
+#kodi-functions-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#kodi-functions-dialog .tv-function-controls {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  margin: 1em auto 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 
 .remote-navigation {
@@ -181,71 +198,82 @@ dialog .remote-navigation button {
   white-space: pre-wrap;
 }
 
-#kodi-seek {
-  min-width: 0;
-  max-width: 100%;
-}
-
-#kodi-seek fieldset {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25em;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-#kodi-seek input {
-  width: 2.2em;
-  min-height: 44px;
+#kodi-seek-dialog {
   box-sizing: border-box;
-  font: inherit;
-  padding: 0.21em;
+  width: min(100% - 2em, 22em);
+  max-height: 95%;
+  padding: 1em;
+  font-size: clamp(1.1em, 3.2vh, 1.5em);
+}
+
+#kodi-seek .overlay-heading {
+  justify-content: flex-end;
+}
+
+#kodi-seek-display {
+  display: flex;
+  justify-content: safe center;
+  align-items: center;
+  gap: 0.15em;
+  margin: 0.4em 0;
+  font-size: 1.5em;
+  font-variant-numeric: tabular-nums;
+  overflow-x: auto;
+}
+
+#kodi-seek #kodi-seek-display button {
+  flex: 0 0 1.35em;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.1em;
+  border: 2px solid var(--border);
+  color: inherit;
+}
+
+#kodi-seek #kodi-seek-display button[aria-pressed='true'] {
+  border: 4px solid currentColor;
+}
+
+#kodi-seek-display.is-invalid {
+  color: #ffad33;
+}
+
+#kodi-seek p {
+  margin: 0.3em 0;
+  font-size: 0.65em;
+}
+
+#kodi-seek p:empty {
+  display: none;
+}
+
+.kodi-seek-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.2em;
+}
+
+.kodi-seek-keypad [data-seek-digit='0'] {
+  grid-column: 2;
+}
+
+#kodi-seek .kodi-seek-keypad button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 #kodi-seek button {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0.25em 0.45em;
+  min-height: 2.75em;
 }
 
-@media (pointer: coarse) {
-  #kodi-seek input,
-  #kodi-seek button {
-    min-width: 88px;
-    min-height: 88px;
-  }
+.kodi-seek-actions {
+  display: flex;
+  gap: 0.3em;
+  margin-top: 0.5em;
 }
 
-#kodi-seek-submit svg {
-  display: block;
-  width: 1.2em;
-  height: 1.2em;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-
-.kodi-time-control {
-  display: inline-flex;
-  align-items: center;
-}
-
-#kodi-seek-hours,
-#kodi-seek-minutes {
-  appearance: textfield;
-  -moz-appearance: textfield;
-}
-
-#kodi-seek-hours::-webkit-inner-spin-button,
-#kodi-seek-hours::-webkit-outer-spin-button,
-#kodi-seek-minutes::-webkit-inner-spin-button,
-#kodi-seek-minutes::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
+.kodi-seek-actions button {
+  flex: 1;
 }
 
 #tv-program[open] {
@@ -258,7 +286,7 @@ dialog .remote-navigation button {
 
 #tv-program .overlay-heading {
   flex: none;
-  padding: 0.5em 1em;
+  padding: 0.75em 1em 0.5em;
 }
 
 #program-status {
@@ -306,6 +334,12 @@ dialog .remote-navigation button {
   box-sizing: border-box;
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+dialog button.program-channel {
+  padding: 0;
+  border-radius: 0;
+  background: var(--surface);
 }
 
 .program-channel img {

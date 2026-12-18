@@ -265,8 +265,27 @@ function renderProgram() {
    channels.forEach(channel => {
       const row = document.createElement('div');
       row.className = 'program-row';
-      const icon = document.createElement('div');
+      const icon = document.createElement('button');
+      icon.type = 'button';
       icon.className = 'program-channel';
+      icon.setAttribute('aria-label', `${channel.name} einschalten`);
+      icon.addEventListener('click', async () => {
+         const status = document.getElementById('program-status');
+         if (!window.tv?.connected) {
+            status.textContent = 'Keine Verbindung zum Fernseher.';
+            return;
+         }
+         if (!channel.channelId) {
+            status.textContent = 'Sender ist auf dem Fernseher nicht verfügbar.';
+            return;
+         }
+         try {
+            await window.tv.switchChannel(channel.channelId);
+            status.textContent = '';
+         } catch {
+            status.textContent = 'Sender konnte nicht gewechselt werden.';
+         }
+      });
       const image = document.createElement('img');
       image.src = channel.icon;
       image.alt = channel.name;
@@ -367,19 +386,38 @@ async function loadEpg() {
    }
 }
 
+function showPageOverlay(dialog) {
+   dialog.showModal();
+   document.documentElement.classList.add('page-overlay-open');
+   history.pushState({ overlay: dialog.id }, '');
+}
+
+document.querySelectorAll('.page-overlay').forEach(dialog => {
+   dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      if (!document.querySelector('.page-overlay[open]')) {
+         document.documentElement.classList.remove('page-overlay-open');
+      }
+      if (history.state?.overlay === dialog.id) history.back();
+   });
+});
+window.addEventListener('popstate', () => {
+   document.querySelectorAll('.page-overlay[open]').forEach(dialog => {
+      if (history.state?.overlay !== dialog.id) dialog.close();
+   });
+});
+
 const programDialog = document.getElementById('tv-program');
 programDialog.addEventListener('close', () => {
    if (!programDialog.open) {
       clearTimeout(programHighlightTimer);
-      document.documentElement.classList.remove('program-open');
    }
 });
 document.querySelectorAll('[data-close]').forEach(button => {
    button.addEventListener('click', () => document.getElementById(button.dataset.close).close());
 });
 document.getElementById('open-program').addEventListener('click', async () => {
-   document.documentElement.classList.add('program-open');
-   programDialog.showModal();
+   showPageOverlay(programDialog);
    delete programGrid.dataset.timelineStart;
    document.getElementById('program-status').textContent = 'Programmdaten werden geladen...';
    renderProgram();
@@ -390,7 +428,7 @@ document.getElementById('open-program').addEventListener('click', async () => {
    }
 });
 document.getElementById('kodi-functions').addEventListener('click', () => {
-   document.getElementById('kodi-functions-dialog').showModal();
+   showPageOverlay(document.getElementById('kodi-functions-dialog'));
    kodiSeekEdited = false;
    updateKodiSeekDefault();
    updateKodiSeekButton();
@@ -523,6 +561,12 @@ let kodiArtworkConnection = null;
 let kodiSeekClockTimer = null;
 let kodiSeekEdited = false;
 let kodiSeekDefaultOutOfRange = false;
+let kodiSeekDigits = [];
+let kodiSeekDigitButtons = [];
+let kodiSeekHourDigits = 2;
+let kodiSeekSelectedDigit = 0;
+let kodiSeekSnapshot = null;
+let kodiSeekCommitted = false;
 const kodiArdTimeShiftDurations = [3 * 60 * 60, 2 * 60 * 60];
 const kodiArdSeekLeadSeconds = 0;
 
@@ -628,6 +672,7 @@ function updateKodiSeekDefault() {
    if (!current) {
       if (hours.value) hours.value = '';
       if (minutes.value) minutes.value = '';
+      if (document.getElementById('kodi-seek-dialog').open) setKodiSeekDigitsFromInputs();
       const message = 'Kein aktueller Programmbeginn verfügbar. Bitte Uhrzeit eingeben.';
       if (status.textContent !== message) status.textContent = message;
       return;
@@ -636,18 +681,43 @@ function updateKodiSeekDefault() {
    const startMinutes = String(current.start.getMinutes());
    if (hours.value !== startHours) hours.value = startHours;
    if (minutes.value !== startMinutes) minutes.value = startMinutes;
+   if (document.getElementById('kodi-seek-dialog').open) setKodiSeekDigitsFromInputs();
    const currentSecond = Math.floor(now / 1000);
    const startSecond = Math.floor(current.start.getTime() / 60000) * 60;
    kodiSeekDefaultOutOfRange = currentSecond - startSecond > kodiDuration(kodiPlayback);
-   const message = kodiSeekDefaultOutOfRange ? 'Der Programmbeginn liegt außerhalb des verfügbaren Zeitraums.' : '';
-   if (status.textContent !== message) status.textContent = message;
+   if (status.textContent) status.textContent = '';
 }
 
 function updateKodiSeekButton() {
    const target = kodiSeekPosition(kodiPlayback, kodiSeekTarget());
    const duration = kodiPlayback ? kodiDuration(kodiPlayback) : null;
-   document.getElementById('kodi-seek-submit').disabled =
+   const disabled =
       !kodiPlayback?.canseek || duration === null || !target || kodiSeekDefaultOutOfRange || kodiSeekSeconds(target) > duration;
+   document.getElementById('kodi-seek-submit').disabled = disabled;
+   const dialog = document.getElementById('kodi-seek-dialog');
+   if (!dialog.open) return;
+   const display = document.getElementById('kodi-seek-display');
+   display.classList.toggle('is-invalid', disabled);
+   display.setAttribute('aria-label', disabled ? 'Zeit eingeben, ungültig' : 'Zeit eingeben');
+   kodiSeekDigitButtons.forEach((button, index) => {
+      button.textContent = kodiSeekDigits[index] || '-';
+      button.setAttribute('aria-pressed', String(index === kodiSeekSelectedDigit));
+      button.setAttribute('aria-label', `Ziffer ${index + 1}, ${kodiSeekDigits[index] || 'leer'}`);
+   });
+   document.querySelectorAll('[data-seek-digit]').forEach(button => {
+      button.disabled = !isKodiSeekDigitAllowed(button.dataset.seekDigit);
+   });
+   const clockSeek = isKodiArdTimeShift(kodiPlayback);
+   const range = document.getElementById('kodi-seek-range');
+   if (duration !== null && clockSeek) {
+      const now = Date.now();
+      const start = new Date(Math.ceil((now - duration * 1000) / 60000) * 60000);
+      range.textContent = `Verfügbar: ${formatTime(start)} bis ${formatTime(new Date(now))}`;
+   } else if (duration !== null) {
+      range.textContent = `Dauer: ${Math.floor(duration / 3600)}:${String(Math.floor(duration / 60) % 60).padStart(2, '0')}`;
+   } else {
+      range.textContent = '';
+   }
 }
 
 function updateKodiSeekClock() {
@@ -662,16 +732,24 @@ function updateKodiSeekClock() {
 }
 
 function renderKodiPlayback(playback) {
+   const seekDialog = document.getElementById('kodi-seek-dialog');
+   if (seekDialog.open && (!playback || playback.playerId !== kodiPlayback?.playerId ||
+       kodiPlaybackTitle(playback) !== kodiPlaybackTitle(kodiPlayback) ||
+       isKodiArdTimeShift(playback) !== isKodiArdTimeShift(kodiPlayback))) {
+      seekDialog.close();
+   }
    if (isKodiArdTimeShift(playback) &&
       (!isKodiArdTimeShift(kodiPlayback) || playback.playerId !== kodiPlayback.playerId ||
        kodiPlaybackTitle(playback) !== kodiPlaybackTitle(kodiPlayback))) {
       kodiSeekEdited = false;
    }
    kodiPlayback = playback;
+   if (seekDialog.open && playback && !isKodiArdTimeShift(playback) && kodiDuration(playback) !== null) {
+      resizeKodiSeekDigits(String(Math.floor(kodiDuration(playback) / 3600)).length);
+   }
    updateKodiArtwork(playback?.item.thumbnail || null);
    const clockSeek = isKodiArdTimeShift(playback);
-   document.getElementById('kodi-seek-label').textContent = clockSeek ? 'Uhrzeit' : 'Springen zu';
-   document.querySelector('#kodi-seek fieldset').setAttribute('aria-label', clockSeek ? 'Springen zu (Uhrzeit)' : 'Springen zu');
+   seekDialog.setAttribute('aria-label', clockSeek ? 'Uhrzeit' : 'Springe zu');
    updateKodiSeekDefault();
    updateKodiSeekButton();
    updateKodiSeekClock();
@@ -713,7 +791,7 @@ function renderKodiPlayback(playback) {
       : 'Ende: nicht verfügbar';
    renderKodiPlot(document.getElementById('kodi-player-plot'), playback.item.plot || playback.item.description || 'Keine Beschreibung verfügbar.');
    const canSeek = playback.canseek && duration !== null;
-   document.querySelector('#kodi-seek fieldset').disabled = !canSeek;
+   document.getElementById('kodi-seek-open').disabled = !canSeek;
    const seekUnavailable = document.getElementById('kodi-seek-unavailable');
    seekUnavailable.textContent = playback.canseek && duration === null
       ? 'Springen ist ohne bekannte Wiedergabedauer nicht verfügbar.'
@@ -733,6 +811,7 @@ async function updateKodiState() {
    try {
       if (version !== kodiStateVersion || connection !== kodi) return;
       const playback = await kodi.getPlayback();
+      if (version !== kodiStateVersion || connection !== kodi) return;
       renderKodiPlayback(playback);
       status.textContent = '';
    } catch (error) {
@@ -764,47 +843,150 @@ document.getElementById('kodi-pause').addEventListener('click', () => runKodiCom
 document.getElementById('kodi-stop').addEventListener('click', () => runKodiCommand((connection, player) => connection.stopPlayer(player.playerId)));
 const kodiSeekHours = document.getElementById('kodi-seek-hours');
 const kodiSeekMinutes = document.getElementById('kodi-seek-minutes');
+const kodiSeekDialog = document.getElementById('kodi-seek-dialog');
+let kodiSeekOpening = false;
 function onKodiSeekInput() {
    if (isKodiArdTimeShift(kodiPlayback)) kodiSeekEdited = true;
    updateKodiSeekDefault();
    updateKodiSeekButton();
 }
 
-function changeKodiSeekHours(direction) {
-   const hours = kodiSeekHours.value === '' && !kodiSeekHours.validity.badInput ? 0 : kodiSeekHours.valueAsNumber;
-   const clockSeek = isKodiArdTimeShift(kodiPlayback);
-   if (!Number.isSafeInteger(hours) || hours < 0 || (clockSeek && hours > 23)) {
-      document.getElementById('kodi-player-status').textContent = 'Bitte eine gültige Zeit eingeben.';
-      return;
-   }
-   const nextHours = clockSeek ? (hours + direction + 24) % 24 : Math.max(0, hours + direction);
-   if (!Number.isSafeInteger(nextHours * 3600)) {
-      document.getElementById('kodi-player-status').textContent = 'Bitte eine gültige Zeit eingeben.';
-      return;
-   }
-   kodiSeekHours.value = String(nextHours);
+function updateKodiSeekDigits() {
+   syncKodiSeekInputs();
    onKodiSeekInput();
 }
 
-document.getElementById('kodi-hours-increase').addEventListener('click', () => changeKodiSeekHours(1));
-document.getElementById('kodi-hours-decrease').addEventListener('click', () => changeKodiSeekHours(-1));
-function changeKodiSeekMinutes(direction) {
-   const minutes = kodiSeekMinutes.valueAsNumber;
-   if (!Number.isInteger(minutes) || minutes < 0 || minutes > 59) {
-      document.getElementById('kodi-player-status').textContent = 'Bitte eine gültige Zeit eingeben.';
-      return;
-   }
-   kodiSeekMinutes.value = String((minutes + direction + 60) % 60);
-   onKodiSeekInput();
+function syncKodiSeekInputs() {
+   const complete = kodiSeekDigits.every(digit => digit !== '');
+   kodiSeekHours.value = complete ? String(Number(kodiSeekDigits.slice(0, -2).join(''))) : '';
+   kodiSeekMinutes.value = complete ? String(Number(kodiSeekDigits.slice(-2).join(''))) : '';
 }
-document.getElementById('kodi-minutes-increase').addEventListener('click', () => changeKodiSeekMinutes(1));
-document.getElementById('kodi-minutes-decrease').addEventListener('click', () => changeKodiSeekMinutes(-1));
-kodiSeekMinutes.addEventListener('keydown', event => {
-   if ((event.key === 'ArrowDown' && kodiSeekMinutes.valueAsNumber === 0)
-      || (event.key === 'ArrowUp' && kodiSeekMinutes.valueAsNumber === 59)) {
-      event.preventDefault();
-      changeKodiSeekMinutes(event.key === 'ArrowDown' ? -1 : 1);
+
+function resizeKodiSeekDigits(hourDigits) {
+   if (hourDigits === kodiSeekHourDigits) return;
+   const difference = hourDigits - kodiSeekHourDigits;
+   let hours = kodiSeekDigits.slice(0, kodiSeekHourDigits);
+   const minutes = kodiSeekDigits.slice(-2);
+   if (difference > 0) {
+      hours = Array(difference).fill(hours.every(digit => digit === '') ? '' : '0').concat(hours);
+   } else {
+      const removed = hours.slice(0, -hourDigits);
+      hours = removed.every(digit => digit === '0') ? hours.slice(-hourDigits) : Array(hourDigits).fill('');
    }
+   kodiSeekDigits = hours.concat(minutes);
+   kodiSeekSelectedDigit = Math.max(0, kodiSeekSelectedDigit + difference);
+   kodiSeekHourDigits = hourDigits;
+   syncKodiSeekInputs();
+   createKodiSeekDigitButtons();
+}
+
+function setKodiSeekDigitsFromInputs() {
+   kodiSeekDigits = kodiSeekHours.value === '' || kodiSeekMinutes.value === ''
+      ? Array(kodiSeekHourDigits + 2).fill('')
+      : `${kodiSeekHours.value.padStart(kodiSeekHourDigits, '0')}${kodiSeekMinutes.value.padStart(2, '0')}`.split('');
+}
+
+function createKodiSeekDigitButtons() {
+   const display = document.getElementById('kodi-seek-display');
+   display.replaceChildren();
+   kodiSeekDigitButtons = kodiSeekDigits.map((digit, index) => {
+      if (index === kodiSeekHourDigits) {
+         const separator = document.createElement('span');
+         separator.textContent = ':';
+         separator.setAttribute('aria-hidden', 'true');
+         display.append(separator);
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+         kodiSeekSelectedDigit = index;
+         updateKodiSeekButton();
+      });
+      display.append(button);
+      return button;
+   });
+}
+
+function isKodiSeekDigitAllowed(digit) {
+   return kodiSeekSelectedDigit !== kodiSeekDigits.length - 2 || Number(digit) < 6;
+}
+
+function enterKodiSeekDigit(digit) {
+   if (!isKodiSeekDigitAllowed(digit)) return;
+   kodiSeekDigits[kodiSeekSelectedDigit] = digit;
+   kodiSeekSelectedDigit = Math.min(kodiSeekSelectedDigit + 1, kodiSeekDigits.length - 1);
+   updateKodiSeekDigits();
+}
+
+function deleteKodiSeekDigit() {
+   kodiSeekDigits[kodiSeekSelectedDigit] = '';
+   updateKodiSeekDigits();
+}
+
+document.getElementById('kodi-seek-open').addEventListener('click', async () => {
+   if (kodiSeekOpening || !kodiPlayback?.canseek || kodiDuration(kodiPlayback) === null) return;
+   kodiSeekOpening = true;
+   try {
+      await updateKodiState();
+   } finally {
+      kodiSeekOpening = false;
+   }
+   if (!document.getElementById('kodi-functions-dialog').open ||
+       !kodiPlayback?.canseek || kodiDuration(kodiPlayback) === null) return;
+   kodiSeekSnapshot = {
+      playback: kodiPlayback,
+      hours: kodiSeekHours.value,
+      minutes: kodiSeekMinutes.value,
+      edited: kodiSeekEdited
+   };
+   kodiSeekCommitted = false;
+   if (isKodiArdTimeShift(kodiPlayback)) {
+      updateKodiSeekDefault();
+   } else {
+      const elapsed = kodiTimeSeconds(kodiPlayback.time);
+      kodiSeekHours.value = elapsed !== null && elapsed >= 0 ? String(Math.floor(elapsed / 3600)) : '';
+      kodiSeekMinutes.value = elapsed !== null && elapsed >= 0 ? String(Math.floor(elapsed / 60) % 60) : '';
+   }
+   kodiSeekHourDigits = isKodiArdTimeShift(kodiPlayback) ? 2
+      : String(Math.floor(kodiDuration(kodiPlayback) / 3600)).length;
+   if (kodiSeekHours.value.length > kodiSeekHourDigits) {
+      kodiSeekHours.value = '';
+      kodiSeekMinutes.value = '';
+   }
+   setKodiSeekDigitsFromInputs();
+   kodiSeekSelectedDigit = 0;
+   createKodiSeekDigitButtons();
+   kodiSeekDialog.showModal();
+   history.pushState({ overlay: 'kodi-functions-dialog', kodiSeek: true }, '');
+   updateKodiSeekButton();
+});
+document.querySelectorAll('[data-seek-digit]').forEach(button => {
+   button.addEventListener('click', () => enterKodiSeekDigit(button.dataset.seekDigit));
+});
+document.getElementById('kodi-seek-cancel').addEventListener('click', () => kodiSeekDialog.close());
+kodiSeekDialog.addEventListener('keydown', event => {
+   if (/^[0-9]$/.test(event.key)) {
+      event.preventDefault();
+      enterKodiSeekDigit(event.key);
+   } else if (event.key === 'Backspace') {
+      event.preventDefault();
+      deleteKodiSeekDigit();
+   }
+});
+kodiSeekDialog.addEventListener('close', () => {
+   if (!kodiSeekCommitted && kodiSeekSnapshot && kodiPlayback?.playerId === kodiSeekSnapshot.playback.playerId &&
+       kodiPlaybackTitle(kodiPlayback) === kodiPlaybackTitle(kodiSeekSnapshot.playback)) {
+      kodiSeekHours.value = kodiSeekSnapshot.hours;
+      kodiSeekMinutes.value = kodiSeekSnapshot.minutes;
+      kodiSeekEdited = kodiSeekSnapshot.edited;
+      updateKodiSeekDefault();
+      updateKodiSeekButton();
+   }
+   kodiSeekSnapshot = null;
+   if (history.state?.kodiSeek) history.back();
+});
+window.addEventListener('popstate', () => {
+   if (kodiSeekDialog.open && !history.state?.kodiSeek) kodiSeekDialog.close();
 });
 kodiSeekHours.addEventListener('input', onKodiSeekInput);
 kodiSeekMinutes.addEventListener('input', onKodiSeekInput);
@@ -813,7 +995,7 @@ document.getElementById('kodi-seek').addEventListener('submit', event => {
    const target = kodiSeekTarget();
    const status = document.getElementById('kodi-player-status');
    if (!target) {
-      status.textContent = 'Bitte eine gültige Zeit eingeben.';
+      updateKodiSeekButton();
       return;
    }
    const duration = kodiPlayback && kodiDuration(kodiPlayback);
@@ -830,6 +1012,8 @@ document.getElementById('kodi-seek').addEventListener('submit', event => {
       updateKodiSeekButton();
       return;
    }
+   kodiSeekCommitted = true;
+   if (kodiSeekDialog.open) kodiSeekDialog.close();
    runKodiCommand((connection, player) => connection.seek(player.playerId, position.hours, position.minutes, position.seconds));
 });
 
